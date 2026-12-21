@@ -17,22 +17,19 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Подключение к Google Таблице
 def get_sheet():
     try:
         creds_json = os.environ.get("GOOGLE_CREDENTIALS")
         if not creds_json:
-            logger.error("GOOGLE_CREDENTIALS не найден")
-            return None
+            return None, "Переменная GOOGLE_CREDENTIALS не найдена"
         creds_dict = json.loads(creds_json)
         scopes = ["https://www.googleapis.com/auth/spreadsheets"]
         creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
         client = gspread.authorize(creds)
         sheet = client.open_by_key(SHEET_ID).sheet1
-        return sheet
+        return sheet, None
     except Exception as e:
-        logger.error(f"Ошибка подключения к таблице: {e}")
-        return None
+        return None, str(e)
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.message.text:
@@ -48,21 +45,28 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if match:
             revenue = int(match.group(1))
             
-            # Записываем в таблицу
-            sheet = get_sheet()
+            sheet, error = get_sheet()
+            sheet_status = ""
+            
             if sheet:
-                from datetime import datetime
-                now = datetime.now().strftime("%d.%m.%Y %H:%M")
-                sheet.append_row([now, revenue, username, text])
-                logger.info(f"Записано в таблицу: {revenue} от {username}")
+                try:
+                    from datetime import datetime
+                    now = datetime.now().strftime("%d.%m.%Y %H:%M")
+                    sheet.append_row([now, revenue, username, text])
+                    sheet_status = "\n✅ Записано в таблицу"
+                except Exception as e:
+                    sheet_status = f"\n❌ Ошибка записи: {e}"
+            else:
+                sheet_status = f"\n❌ Не подключился к таблице: {error}"
             
             reply = (
                 f"✅ Отчёт принят!\n"
                 f"Выручка: {revenue:,} ₽\n"
-                f"От: {username}\n"
-                f"Записано в таблицу"
+                f"От: {username}"
+                f"{sheet_status}"
             )
             await update.message.reply_text(reply)
+            logger.info(f"Принят отчёт от {username}: {revenue} ₽")
         else:
             await update.message.reply_text(
                 "❌ Не нашёл сумму выручки.\n"
